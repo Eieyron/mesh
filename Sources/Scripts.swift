@@ -163,6 +163,60 @@ enum Scripts {
         return (box.innerText || '').trim() === '' ? 'sent' : 'drafted';
       };
 
+      // ---- Mark all as read ----
+      const threadList = () => document.querySelector('[role="navigation"][aria-label="Thread list"]')
+        || Array.from(document.querySelectorAll('[role="navigation"]')).find(n => n.querySelector('a[href*="/messages/t/"]'))
+        || document;
+      const labelled = (root, re) => Array.from(root.querySelectorAll('[aria-label]')).find(b => re.test(b.getAttribute('aria-label')));
+      const isUnread = row => {
+        const bold = Array.from(row.querySelectorAll('span[dir="auto"]')).filter(s => parseInt(getComputedStyle(s).fontWeight) >= 600);
+        return bold.length > 1 || !!labelled(row, /^mark as read/i);
+      };
+      window.__meshMarkAllRead = async () => {
+        const rows = Array.from(threadList().querySelectorAll('[role="row"]'));
+        let done = 0;
+        for (const row of rows) {
+          if (!isUnread(row)) continue;
+          const direct = labelled(row, /^mark as read/i);
+          if (direct) { direct.click(); done++; await sleep(150); continue; }
+          row.dispatchEvent(new MouseEvent('mouseover', {bubbles: true}));
+          await sleep(80);
+          const more = labelled(row, /^more options/i) || row.querySelector('[aria-haspopup="menu"]');
+          if (!more) continue;
+          more.click();
+          let item = null;
+          for (let i = 0; i < 12 && !item; i++) {
+            await sleep(80);
+            item = Array.from(document.querySelectorAll('[role="menuitem"]'))
+              .find(m => /^mark as read$/i.test((m.innerText || '').trim()));
+          }
+          if (item) { item.click(); done++; }
+          else document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true}));
+          await sleep(150);
+        }
+        return done;
+      };
+
+      // ---- Tidy-ups that need text matching (CSS can't select by text) ----
+      const HIDE_TABS = /^(communities)$/i;
+      const tidy = () => {
+        for (const tab of document.querySelectorAll('[role="tab"]')) {
+          if (HIDE_TABS.test((tab.innerText || '').trim())) {
+            const holder = tab.parentElement && tab.parentElement.parentElement;
+            (holder || tab).style.setProperty('display', 'none', 'important');
+          }
+        }
+        for (const input of document.querySelectorAll('input[role="combobox"][placeholder="Search Messenger"]')) {
+          input.placeholder = 'Search';
+        }
+      };
+      let tidyQueued = false;
+      new MutationObserver(() => {
+        if (tidyQueued) return;
+        tidyQueued = true;
+        requestAnimationFrame(() => { tidyQueued = false; tidy(); });
+      }).observe(document.documentElement, {childList: true, subtree: true});
+
       // ---- Troubleshooting: page structure without any message text ----
       window.__meshDump = () => {
         const cs = getComputedStyle(document.documentElement);
@@ -177,6 +231,7 @@ enum Scripts {
         const redact = s => s && s.replace(/\d{4,}/g, '<id>');
         const nodes = [];
         const KEEP = new Set(['A', 'H1', 'H2', 'H3', 'MAIN', 'NAV', 'HEADER', 'INPUT', 'TEXTAREA', 'BUTTON', 'IMG', 'svg']);
+        const isText = el => el.tagName === 'SPAN' && el.getAttribute('dir') === 'auto';
         const walk = (el, depth) => {
           if (depth > 45 || nodes.length > 5000) return;
           const role = el.getAttribute && el.getAttribute('role');
@@ -184,25 +239,67 @@ enum Scripts {
           const st = getComputedStyle(el);
           const bubble = el.closest('[role="main"]') && parseFloat(st.borderRadius) >= 10
             && st.backgroundColor !== 'rgba(0, 0, 0, 0)' && r.height > 20;
-          if ((role || KEEP.has(el.tagName) || el.isContentEditable && el.getAttribute('contenteditable') === 'true' || bubble)
+          const sized = el.tagName === 'DIV' && el.style && (el.style.width || el.style.height);
+          if ((role || KEEP.has(el.tagName) || isText(el) || sized || el.isContentEditable && el.getAttribute('contenteditable') === 'true' || bubble)
               && r.width > 0 && r.height > 0) {
-            const inChat = el.closest('[role="row"], [role="gridcell"], [role="listitem"], [role="article"]');
-            const label = el.getAttribute('aria-label');
+            const inChat = el.closest('[role="row"], [role="gridcell"], [role="listitem"], [role="article"], a[href*="/t/"], [role="main"]');
+            const rawLabel = el.getAttribute('aria-label');
+            // Inside chats, keep only UI-control labels, and cut names ("More options for Jane" -> "More options").
+            const label = !inChat ? rawLabel
+              : (rawLabel && /^(more options|mark as|menu|options|mute|archive|delete|unread|read|actions)/i.test(rawLabel)
+                  ? rawLabel.split(/ for | with /i)[0] : undefined);
             nodes.push({
               d: depth, tag: el.tagName.toLowerCase(), role: role || undefined,
-              label: !inChat && label && label.length <= 40 ? label : undefined,
+              label: label && label.length <= 40 ? label : undefined,
+              popup: el.getAttribute('aria-haspopup') || undefined,
+              selected: el.getAttribute('aria-selected') || undefined,
               href: el.tagName === 'A' ? redact(el.getAttribute('href')) : undefined,
               box: [r.x, r.y, r.width, r.height].map(Math.round),
               bg: st.backgroundColor !== 'rgba(0, 0, 0, 0)' ? st.backgroundColor : undefined,
               color: bubble ? st.color : undefined,
-              radius: bubble ? st.borderRadius : undefined,
+              radius: bubble || st.borderRadius !== '0px' ? st.borderRadius : undefined,
+              font: isText(el) || /^H\d$/.test(el.tagName) ? `${st.fontSize} ${st.fontWeight} ${st.lineHeight}` : undefined,
+              pad: st.padding !== '0px' ? st.padding : undefined,
+              margin: st.margin !== '0px' ? st.margin : undefined,
+              inlineSize: sized ? `${el.style.width}x${el.style.height}` : undefined,
               bubble: bubble || undefined,
             });
           }
           for (const c of el.children) walk(c, depth + 1);
         };
         walk(document.body, 0);
+        // Every element of the first chat row (sizes only), to restyle avatars and spacing precisely.
+        const rowDetail = [];
+        const row = document.querySelector('[role="grid"] [role="row"]');
+        const detail = (el, depth) => {
+          if (rowDetail.length > 300) return;
+          const r = el.getBoundingClientRect(), st = getComputedStyle(el);
+          rowDetail.push({d: depth, tag: el.tagName.toLowerCase(), role: el.getAttribute('role') || undefined,
+            box: [r.x, r.y, r.width, r.height].map(Math.round), pos: st.position !== 'static' ? st.position : undefined,
+            radius: st.borderRadius !== '0px' ? st.borderRadius : undefined,
+            bg: st.backgroundColor !== 'rgba(0, 0, 0, 0)' ? st.backgroundColor : undefined,
+            font: el.tagName === 'SPAN' ? `${st.fontSize} ${st.fontWeight}` : undefined,
+            attrs: ['width', 'height', 'style'].filter(a => el.hasAttribute(a)).map(a => `${a}=${(el.getAttribute(a) || '').slice(0, 60)}`).join(' ') || undefined});
+          for (const c of el.children) detail(c, depth + 1);
+        };
+        if (row) detail(row, 0);
+        // Top of the chat pane, a few levels deep.
+        const mainLayout = [];
+        const mainEl = document.querySelector('[role="main"]');
+        const shallow = (el, depth) => {
+          if (depth > 9 || mainLayout.length > 250) return;
+          const r = el.getBoundingClientRect(), st = getComputedStyle(el);
+          if (r.height > 20) mainLayout.push({d: depth, tag: el.tagName.toLowerCase(), role: el.getAttribute('role') || undefined,
+            box: [r.x, r.y, r.width, r.height].map(Math.round),
+            bg: st.backgroundColor !== 'rgba(0, 0, 0, 0)' ? st.backgroundColor : undefined,
+            bgImage: st.backgroundImage !== 'none' ? 'yes' : undefined,
+            radius: st.borderRadius !== '0px' ? st.borderRadius : undefined,
+            font: /^H\d$/.test(el.tagName) ? `${st.fontSize} ${st.fontWeight}` : undefined});
+          for (const c of el.children) shallow(c, depth + 1);
+        };
+        if (mainEl) shallow(mainEl, 0);
         return JSON.stringify({
+          rowDetail, mainLayout,
           path: redact(location.pathname), htmlClass: document.documentElement.className,
           viewport: [innerWidth, innerHeight], vars, nodes,
         }, null, 1);
@@ -212,51 +309,63 @@ enum Scripts {
 
     // MARK: - Theme
 
-    /// Warm, minimal palette inspired by Claude's apps. Works by overriding Facebook's own CSS
-    /// variables (stable names) rather than its generated class names (which change constantly).
+    /// Warm, minimal palette. Works by overriding Facebook's own CSS variables (stable names)
+    /// rather than its generated class names (which change constantly).
+    /// Thread themes chosen in a chat (gradients, backgrounds) set their own variables and are left alone.
     static let themeCSS = """
-    /* ===== Mesh theme ===== */
+    /* ===== Mesh theme: base palette ===== */
     :root, .__fb-light-mode {
       --mesh-bg: #FAF9F5;
-      --mesh-sidebar: #F4F2EC;
+      --mesh-sidebar: #F3F1EB;
       --mesh-surface: #FFFFFF;
-      --mesh-raised: #F0EEE6;
+      --mesh-raised: #EFEDE6;
       --mesh-text: #1F1E1C;
       --mesh-text-2: #6F6D66;
-      --mesh-border: #E7E4DA;
+      --mesh-border: #E5E2D8;
       --mesh-hover: rgba(31, 30, 28, 0.05);
       --mesh-active: rgba(31, 30, 28, 0.08);
-      --mesh-accent: #C96442;
-      --mesh-accent-soft: rgba(201, 100, 66, 0.12);
-      --mesh-on-accent: #FFFFFF;
     }
     .__fb-dark-mode, :root.__fb-dark-mode {
       --mesh-bg: #262624;
-      --mesh-sidebar: #1F1E1D;
+      --mesh-sidebar: #1E1E1C;
       --mesh-surface: #30302E;
-      --mesh-raised: #393937;
+      --mesh-raised: #353533;
       --mesh-text: #F4F3EE;
-      --mesh-text-2: #A8A59C;
-      --mesh-border: #3A3935;
+      --mesh-text-2: #A3A098;
+      --mesh-border: #363532;
       --mesh-hover: rgba(255, 255, 255, 0.05);
       --mesh-active: rgba(255, 255, 255, 0.08);
-      --mesh-accent: #D97757;
-      --mesh-accent-soft: rgba(217, 119, 87, 0.16);
-      --mesh-on-accent: #FFFFFF;
     }
 
     :root, .__fb-light-mode, .__fb-dark-mode {
+      /* Fonts */
+      --mesh-sans: "Avenir Next", "Avenir", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+      --mesh-serif: "New York", ui-serif, Georgia, serif;
+      --font-family-apple: var(--mesh-sans) !important;
+      --font-family-system-fds: var(--mesh-sans) !important;
+      --font-family-default: var(--mesh-sans) !important;
+      --text-input-field-font-family: var(--mesh-sans) !important;
+
+      /* Surfaces */
       --web-wash: var(--mesh-bg) !important;
       --wash: var(--mesh-bg) !important;
       --surface-background: var(--mesh-bg) !important;
       --nav-bar-background: var(--mesh-bg) !important;
       --messenger-card-background: var(--mesh-bg) !important;
+      --mwp-header-background-color: var(--mesh-bg) !important;
+      --mwp-message-row-background: var(--mesh-bg) !important;
       --card-background: var(--mesh-surface) !important;
       --card-background-flat: var(--mesh-surface) !important;
       --popover-background: var(--mesh-surface) !important;
+      --popover-card-background: var(--mesh-surface) !important;
       --comment-background: var(--mesh-raised) !important;
       --input-background: var(--mesh-raised) !important;
+      --text-input-bar-background: var(--mesh-raised) !important;
       --secondary-button-background: var(--mesh-raised) !important;
+      --tooltip-background: var(--mesh-surface) !important;
+      --toast-background: var(--mesh-surface) !important;
+
+      /* Text & lines */
       --primary-text: var(--mesh-text) !important;
       --secondary-text: var(--mesh-text-2) !important;
       --placeholder-text: var(--mesh-text-2) !important;
@@ -266,40 +375,136 @@ enum Scripts {
       --media-inner-border: var(--mesh-border) !important;
       --hover-overlay: var(--mesh-hover) !important;
       --press-overlay: var(--mesh-active) !important;
+
+      /* Accent */
       --accent: var(--mesh-accent) !important;
       --blue-link: var(--mesh-accent) !important;
+      --filter-accent: var(--mesh-accent) !important;
       --primary-button-background: var(--mesh-accent) !important;
       --primary-button-text: var(--mesh-on-accent) !important;
       --primary-deemphasized-button-background: var(--mesh-accent-soft) !important;
       --primary-deemphasized-button-text: var(--mesh-accent) !important;
-      --scroll-thumb: rgba(128, 128, 128, 0.35) !important;
-      --header-height: 0px !important;          /* Facebook's top bar is removed below */
+
+      /* Default-theme bubbles (custom chat themes override these themselves) */
+      --chat-outgoing-message-bubble-background-color: var(--mesh-bubble) !important;
+      --chat-incoming-message-bubble-background-color: var(--mesh-raised) !important;
+
+      /* Shape: flat, edge-to-edge, gently rounded */
+      --header-height: 0px !important;
+      --messenger-card-spacing: 0px !important;
+      --messenger-card-corner-radius: 0px !important;
+      --messenger-card-box-shadow: none !important;
+      --chat-bubble-border-radius: 14px !important;
+      --chat-bubble-padding-vertical: 8px !important;
+      --chat-bubble-padding-horizontal: 13px !important;
+      --input-corner-radius: 10px !important;
+      --chip-corner-radius: 8px !important;
+      --button-corner-radius: 8px !important;
+      --list-cell-corner-radius: 8px !important;
+      --nav-list-cell-corner-radius: 8px !important;
+      --card-corner-radius: 12px !important;
+      --scroll-thumb: rgba(128, 128, 128, 0.3) !important;
     }
 
+    /* ===== Typography ===== */
     html, body { background: var(--mesh-bg) !important; }
-    body, input, textarea, button, [contenteditable="true"] {
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif !important;
+    body, input, textarea, button, span[dir="auto"], [contenteditable="true"] {
+      font-family: var(--mesh-sans) !important;
       -webkit-font-smoothing: antialiased;
+      letter-spacing: 0.005em;
     }
-    /* Serif headings ("Chats"), a quiet Claude-like touch. */
-    h1, h1 span {
-      font-family: ui-serif, "New York", Georgia, serif !important;
+    h1, h1 *, h2, h2 * {
+      font-family: var(--mesh-serif) !important;
       font-weight: 500 !important;
       letter-spacing: -0.01em !important;
     }
 
-    /* Chat list: soft rounded rows, accent marker on the open chat. */
-    a[href*="/messages/t/"], a[href*="/messages/e2ee/t/"] { border-radius: 10px !important; }
-    a[aria-current="page"][href*="/t/"] { background: var(--mesh-active) !important; }
+    /* ===== Sidebar (chat list) ===== */
+    [role="navigation"][aria-label="Thread list"] {
+      background: var(--mesh-sidebar) !important;
+      border-right: 1px solid var(--mesh-border) !important;
+      --surface-background: var(--mesh-sidebar) !important;
+      --web-wash: var(--mesh-sidebar) !important;
+      --card-background: var(--mesh-sidebar) !important;
+      --secondary-button-background: transparent !important;   /* plain icon buttons, no grey circles */
+      --input-background: var(--mesh-bg) !important;
+    }
+    [aria-label="Thread list"] h1, [aria-label="Thread list"] h1 * { font-size: 22px !important; line-height: 28px !important; }
+    [aria-label="Thread list"] [role="button"][aria-label], [aria-label="Thread list"] a[aria-label="Start a new message"] {
+      border-radius: 8px !important;
+    }
 
-    /* Composer: pill with a hairline border. */
+    /* Search: a quiet field with a hairline border */
+    [aria-label="Thread list"] label:has(input[role="combobox"]) {
+      border-radius: 10px !important;
+      box-shadow: inset 0 0 0 1px var(--mesh-border) !important;
+    }
+    [aria-label="Thread list"] input[role="combobox"] { border-radius: 10px !important; font-size: 13.5px !important; }
+
+    /* Filter tabs: small rounded rectangles instead of pills */
+    [role="tab"] { border-radius: 8px !important; }
+    [role="tab"] span { font-size: 13px !important; font-weight: 500 !important; }
+    [role="tab"]:focus-visible { outline: 2px solid var(--mesh-accent-soft) !important; outline-offset: 1px; box-shadow: none !important; }
+
+    /* Chat rows: compact, quieter */
+    a[href*="/messages/t/"], a[href*="/messages/e2ee/t/"] { border-radius: 8px !important; }
+    a[aria-current="page"][href*="/t/"] { background: var(--mesh-active) !important; }
+    [aria-label="Thread list"] [role="row"] a > div[style*="--x-paddingBlock"] {
+      --x-paddingBlock: 5px !important;
+      --x-paddingInline: 8px !important;
+    }
+    /* Avatars 56px -> 40px (the wrapper sets its size inline) */
+    [aria-label="Thread list"] [role="row"] div[style*="height: 56px"][style*="width: 56px"] {
+      width: 40px !important;
+      height: 40px !important;
+    }
+    /* Name line / spacer / preview line */
+    [aria-label="Thread list"] [role="row"] div[style="height: 8px;"] { height: 2px !important; }
+    [aria-label="Thread list"] [role="row"] div:has(+ div[style="height: 8px;"]) span[dir="auto"] {
+      font-size: 13.5px !important;
+      font-weight: 600 !important;
+      line-height: 18px !important;
+    }
+    [aria-label="Thread list"] [role="row"] div[style="height: 8px;"] + div span[dir="auto"],
+    [aria-label="Thread list"] [role="row"] div[style="height: 8px;"] + div abbr span {
+      font-size: 12.5px !important;
+      line-height: 16px !important;
+    }
+    /* Per-row "More options" button: no grey circle */
+    [aria-label="Thread list"] [role="row"] [aria-label="More options"] {
+      background: var(--mesh-sidebar) !important;
+      box-shadow: 0 0 0 1px var(--mesh-border) !important;
+      border-radius: 8px !important;
+    }
+    [aria-label="Thread list"] [role="row"] [aria-label="More options"] + [role="none"],
+    [aria-label="Thread list"] [role="row"] [aria-label="More options"] [role="none"] { border-radius: 8px !important; }
+
+    /* ===== Composer ===== */
     [role="main"] [contenteditable="true"][role="textbox"] { caret-color: var(--mesh-accent); }
 
-    /* Thin, quiet scrollbars. */
+    /* ===== Scrollbars ===== */
     ::-webkit-scrollbar { width: 8px; height: 8px; }
     ::-webkit-scrollbar-thumb { background: rgba(128, 128, 128, 0.28); border-radius: 8px; }
     ::-webkit-scrollbar-track { background: transparent; }
     """
+
+    /// The accent colour block, generated from the chosen accent.
+    static func accentCSS(_ accent: Accent) -> String {
+        """
+        :root, .__fb-light-mode {
+          --mesh-accent: \(accent.light.css);
+          --mesh-accent-soft: \(accent.light.css(alpha: 0.13));
+          --mesh-on-accent: \(accent.onLight.css);
+          --mesh-bubble: \(accent.bubbleLight.css);
+        }
+        .__fb-dark-mode, :root.__fb-dark-mode {
+          --mesh-accent: \(accent.dark.css);
+          --mesh-accent-soft: \(accent.dark.css(alpha: 0.16));
+          --mesh-on-accent: \(accent.onDark.css);
+          --mesh-bubble: \(accent.bubbleDark.css);
+        }
+        """
+    }
 
     // MARK: - Facebook removal
 
@@ -333,8 +538,8 @@ enum Scripts {
       Anything here is applied on top of Mesh's theme. Save the file and switch
       back to Mesh to see changes (or use View → Reload Custom CSS).
 
-      The theme colours are CSS variables you can override, e.g.:
-      :root, .__fb-light-mode { --mesh-accent: #3B82F6; }
+      The theme colours and fonts are CSS variables you can override, e.g.:
+      :root, .__fb-light-mode, .__fb-dark-mode { --mesh-sans: "Helvetica Neue", sans-serif; }
       .__fb-dark-mode { --mesh-bg: #1A1A1A; }
     */
 

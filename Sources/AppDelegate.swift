@@ -30,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         applyAppearance()
+        applyDockIcon()
         buildMainMenu()
         setUpNotifications()
 
@@ -161,7 +162,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
     func currentCSS() -> String {
         var parts: [String] = [Scripts.messagesOnlyCSS]
-        if settings.meshTheme { parts.append(Scripts.themeCSS) }
+        if settings.meshTheme { parts.append(Scripts.themeCSS); parts.append(Scripts.accentCSS(settings.accent)) }
         if settings.hideSidebar { parts.append(Scripts.hideSidebarCSS) }
         if settings.privateMode { parts.append(Scripts.privateModeCSS) }
         if let custom = try? String(contentsOf: settings.customCSSURL, encoding: .utf8) { parts.append(custom) }
@@ -258,9 +259,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         applyAppearance()
     }
 
+    @objc func setAccent(_ sender: NSMenuItem) {
+        guard let accent = sender.representedObject as? String, let a = Accent(rawValue: accent) else { return }
+        settings.accent = a
+        refreshStyles()
+        applyDockIcon()
+        accounts.forEach { $0.window.contentView?.subviews.forEach { $0.needsDisplay = true } }
+    }
+
+    /// Dock icon drawn in the current accent (the Finder icon stays the bundled one).
+    private func applyDockIcon() {
+        let rep = renderMeshIcon(pixels: 512, bubbleHex: settings.accent.dark.value)
+        let image = NSImage(size: NSSize(width: 512, height: 512))
+        image.addRepresentation(rep)
+        NSApp.applicationIconImage = image
+    }
+
+    @objc func markAllRead() { currentAccount.markAllRead() }
+
     @objc func toggleMeshTheme() { settings.meshTheme.toggle(); refreshStyles() }
 
-    @objc func exportPageStructure() {
+    /// `open mesh://export-structure` writes the troubleshooting file without revealing it in Finder.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls where url.scheme == "mesh" && url.host == "export-structure" {
+            exportPageStructure(reveal: false)
+        }
+    }
+
+    @objc func exportPageStructureFromMenu() { exportPageStructure(reveal: true) }
+
+    func exportPageStructure(reveal: Bool) {
         let account = currentAccount
         account.webView.callAsyncJavaScript("return window.__meshDump ? window.__meshDump() : null",
                                             arguments: [:], in: nil, in: .page) { [weak self] result in
@@ -272,7 +300,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             let url = self.settings.supportDirectory.appendingPathComponent("page-structure.json")
             do {
                 try json.write(to: url, atomically: true, encoding: .utf8)
-                NSWorkspace.shared.activateFileViewerSelecting([url])
+                if reveal { NSWorkspace.shared.activateFileViewerSelecting([url]) }
             } catch {
                 showAlert("Couldn't save the file", error.localizedDescription)
             }
@@ -475,6 +503,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             mine("Go to Chats", #selector(goToChats), "0", [.command, .shift]),
             .separator(),
             mine("Mesh Theme", #selector(toggleMeshTheme)),
+            submenu("Accent Color", Accent.allCases.map { a in
+                let i = mine(a.title, #selector(setAccent(_:)))
+                i.representedObject = a.rawValue
+                return i
+            }),
             mine("Hide Chat List", #selector(toggleSidebar), "s", [.command, .shift]),
             mine("Private Mode", #selector(togglePrivateMode), "p", [.command, .shift]),
             mine("Always on Top", #selector(toggleAlwaysOnTop), "t", [.command, .shift]),
@@ -493,6 +526,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         ]))
 
         var goItems = [
+            mine("Mark All as Read", #selector(markAllRead), "r", [.command, .shift]),
+            .separator(),
             mine("Next Conversation", #selector(nextConversation), "\t", .control),
             mine("Previous Conversation", #selector(previousConversation), "\t", [.control, .shift]),
             .separator(),
@@ -517,7 +552,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         NSApp.windowsMenu = windowMenu
 
         main.addItem(submenu("Help", [
-            mine("Export Page Structure…", #selector(exportPageStructure)),
+            mine("Export Page Structure…", #selector(exportPageStructureFromMenu)),
         ]))
 
         NSApp.mainMenu = main
@@ -553,6 +588,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
                 }
             }
             menu.addItem(.separator())
+            menu.addItem(mine("Mark All as Read", #selector(markAllRead)))
             menu.addItem(mine("Mute Notifications", #selector(toggleMute)))
             menu.addItem(mine("Private Mode", #selector(togglePrivateMode)))
             menu.addItem(.separator())
@@ -578,6 +614,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         case #selector(setAppearance(_:)): check(settings.appearance.rawValue == menuItem.tag)
         case #selector(toggleSidebar): check(settings.hideSidebar)
         case #selector(toggleMeshTheme): check(settings.meshTheme)
+        case #selector(setAccent(_:)): check((menuItem.representedObject as? String) == settings.accent.rawValue)
         case #selector(togglePrivateMode): check(settings.privateMode)
         case #selector(toggleAlwaysOnTop): check(settings.alwaysOnTop)
         case #selector(showAccount(_:)): check(menuItem.tag < accounts.count && accounts[menuItem.tag] === currentAccount)

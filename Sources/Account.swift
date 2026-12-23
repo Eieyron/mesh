@@ -79,6 +79,8 @@ final class Account: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
         window.setFrameAutosaveName("MeshWindow-\(id)")
         window.level = settings.alwaysOnTop ? .floating : .normal
 
+        content.titleBar.onMarkAllRead = { [weak self] in self?.markAllRead() }
+
         titleObservation = webView.observe(\.title, options: [.new]) { [weak self] wv, _ in
             self?.titleChanged(wv.title ?? "")
         }
@@ -140,6 +142,13 @@ final class Account: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
         let inUse = window.isVisible && !window.isMiniaturized && !NSApp.isHidden
         guard !inUse, Date().timeIntervalSince(lastFullLoad) > Double(hours) * 3600 else { return }
         webView.reload()
+    }
+
+    func markAllRead() {
+        webView.callAsyncJavaScript("return window.__meshMarkAllRead ? await window.__meshMarkAllRead() : -1;",
+                                    arguments: [:], in: nil, in: .page) { result in
+            if case .success(let n) = result { NSLog("Mesh: marked \(n ?? "?") chats as read") }
+        }
     }
 
     func clickNotification(_ id: Int) {
