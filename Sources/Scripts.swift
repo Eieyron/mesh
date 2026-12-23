@@ -198,12 +198,15 @@ enum Scripts {
       };
 
       // ---- Tidy-ups that need text matching (CSS can't select by text) ----
-      const HIDE_TABS = /^(communities)$/i;
+      const HIDE_TABS = /^communities\b/i;
       const tidy = () => {
         for (const tab of document.querySelectorAll('[role="tab"]')) {
           if (HIDE_TABS.test((tab.innerText || '').trim())) {
+            tab.style.setProperty('display', 'none', 'important');
             const holder = tab.parentElement && tab.parentElement.parentElement;
-            (holder || tab).style.setProperty('display', 'none', 'important');
+            if (holder && holder.parentElement && holder.parentElement.getAttribute('role') === 'tablist') {
+              holder.style.setProperty('display', 'none', 'important');
+            }
           }
         }
         for (const input of document.querySelectorAll('input[role="combobox"][placeholder="Search Messenger"]')) {
@@ -453,10 +456,9 @@ enum Scripts {
       --x-paddingBlock: 5px !important;
       --x-paddingInline: 8px !important;
     }
-    /* Avatars 56px -> 40px (the wrapper sets its size inline) */
+    /* Avatars 56px -> 40px: scale the whole avatar block (photo, group stack, online dot) together */
     [aria-label="Thread list"] [role="row"] div[style*="height: 56px"][style*="width: 56px"] {
-      width: 40px !important;
-      height: 40px !important;
+      zoom: 0.715;
     }
     /* Name line / spacer / preview line */
     [aria-label="Thread list"] [role="row"] div[style="height: 8px;"] { height: 2px !important; }
