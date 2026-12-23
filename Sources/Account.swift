@@ -85,6 +85,11 @@ final class Account: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
         window.setFrameAutosaveName("MeshWindow-\(id)")
         window.level = settings.alwaysOnTop ? .floating : .normal
 
+        content.setRailVisible(Settings.shared.showRail)
+        content.rail.onSection = { [weak self] section in self?.openSection(section) }
+        content.rail.onProfile = { [weak self] in self?.evaluate("window.__meshOpenSettingsMenu && window.__meshOpenSettingsMenu()") }
+        content.rail.onToggleChatList = { AppDelegate.shared.toggleSidebar() }
+
         titleObservation = webView.observe(\.title, options: [.new]) { [weak self] wv, _ in
             self?.titleChanged(wv.title ?? "")
         }
@@ -174,6 +179,18 @@ final class Account: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
 
     @objc private func markAllReadFromToolbar() { markAllRead() }
 
+    func openSection(_ section: Section) {
+        content.rail.select(section)
+        webView.callAsyncJavaScript("return window.__meshSection ? await window.__meshSection(name) : 'missing';",
+                                    arguments: ["name": section.rawValue], in: nil, in: .page) { result in
+            if case .success(let how) = result { NSLog("Mesh: section \(section.rawValue) via \(how ?? "?")") }
+        }
+    }
+
+    func setRailVisible(_ visible: Bool) { content.setRailVisible(visible) }
+
+    func refreshRailColors() { content.rail.updateColors() }
+
     func markAllRead() {
         webView.callAsyncJavaScript("return window.__meshMarkAllRead ? await window.__meshMarkAllRead() : -1;",
                                     arguments: [:], in: nil, in: .page) { result in
@@ -250,6 +267,7 @@ final class Account: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
         guard let body = message.body as? [String: Any] else { return }
         if message.name == "mesh" {
             if let s = body["open"] as? String, let url = URL(string: s) { NSWorkspace.shared.open(url) }
+            if let s = body["section"] as? String, let section = Section(rawValue: s) { content.rail.select(section) }
             return
         }
         if let closeID = body["close"] as? Int {

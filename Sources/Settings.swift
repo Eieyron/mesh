@@ -83,6 +83,7 @@ final class Settings {
             "autoReloadHours": 0,
             "appearance": AppearanceMode.system.rawValue,
             "meshTheme": true,
+            "showRail": true,
             "accent": Accent.mist.rawValue,
         ])
     }
@@ -101,6 +102,7 @@ final class Settings {
     var muteNotifications: Bool { get { bool("muteNotifications") } set { set(newValue, "muteNotifications") } }
     var blockTelemetry: Bool { get { bool("blockTelemetry") } set { set(newValue, "blockTelemetry") } }
     var throttleWhenHidden: Bool { get { bool("throttleWhenHidden") } set { set(newValue, "throttleWhenHidden") } }
+    var showRail: Bool { get { bool("showRail") } set { set(newValue, "showRail") } }
     var meshTheme: Bool { get { bool("meshTheme") } set { set(newValue, "meshTheme") } }
     var autoReloadHours: Int { get { d.integer(forKey: "autoReloadHours") } set { set(newValue, "autoReloadHours") } }
 

@@ -15,7 +15,8 @@ Mesh is about 1 MB of Swift. It shows Facebook's Messages page in WebKit, the en
 - Messages only: Facebook's top bar, feed, Marketplace, Stories and other sections are hidden. Facebook links that aren't chats open in your browser.
 - A warm, minimal redesign: Avenir Next for the interface, New York serif headings, a flat edge-to-edge layout, compact chat list, softer bubbles. It follows Light or Dark mode, and you can turn it off under **View → Mesh Theme**.
 - Six accent colors under **View → Accent Color**: Mist Blue (default), Terracotta, Monochrome, Plum, Sage and Honey. The Dock icon follows the accent.
-- Chat themes you pick inside a conversation (gradients, backgrounds) are kept as they are.
+- Every conversation keeps its own Messenger theme: bubble colors, gradients and backgrounds look the same as on your phone.
+- A slim sidebar on the left, like Caprine's: **Chats**, **Marketplace** conversations, **Message Requests** and **Archived Chats** (**⌥⌘1–4**), plus your account menu and a chat-list toggle. Hide it with **View → Show Sidebar** (**⇧⌘L**).
 - **Mark All as Read** (**⇧⌘R**, or the ✓ button at the top right of the window).
 - A slim native title bar showing the open chat's name.
 

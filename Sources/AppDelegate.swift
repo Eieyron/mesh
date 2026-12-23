@@ -264,7 +264,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         settings.accent = a
         refreshStyles()
         applyDockIcon()
-        accounts.forEach { $0.window.contentView?.subviews.forEach { $0.needsDisplay = true } }
+        accounts.forEach { $0.refreshRailColors() }
     }
 
     /// Dock icon drawn in the current accent (the Finder icon stays the bundled one).
@@ -277,12 +277,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
     @objc func markAllRead() { currentAccount.markAllRead() }
 
+    @objc func openSection(_ sender: NSMenuItem) {
+        guard let s = sender.representedObject as? String, let section = Section(rawValue: s) else { return }
+        currentAccount.openSection(section)
+    }
+
+    @objc func toggleRail() {
+        settings.showRail.toggle()
+        accounts.forEach { $0.setRailVisible(settings.showRail) }
+    }
+
     @objc func toggleMeshTheme() { settings.meshTheme.toggle(); refreshStyles() }
 
-    /// `open mesh://export-structure` writes the troubleshooting file without revealing it in Finder.
+    /// `mesh://export-structure` writes the troubleshooting file; `mesh://section/<name>` opens a sidebar section.
     func application(_ application: NSApplication, open urls: [URL]) {
-        for url in urls where url.scheme == "mesh" && url.host == "export-structure" {
-            exportPageStructure(reveal: false)
+        for url in urls where url.scheme == "mesh" {
+            switch url.host {
+            case "export-structure": exportPageStructure(reveal: false)
+            case "section":                       // mesh://section/requests
+                if let section = Section(rawValue: url.lastPathComponent) { currentAccount.openSection(section) }
+            default: break
+            }
         }
     }
 
@@ -502,6 +517,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             mine("Reload", #selector(reloadPage), "r"),
             mine("Go to Chats", #selector(goToChats), "0", [.command, .shift]),
             .separator(),
+            mine("Show Sidebar", #selector(toggleRail), "l", [.command, .shift]),
             mine("Mesh Theme", #selector(toggleMeshTheme)),
             submenu("Accent Color", Accent.allCases.map { a in
                 let i = mine(a.title, #selector(setAccent(_:)))
@@ -528,6 +544,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         var goItems = [
             mine("Mark All as Read", #selector(markAllRead), "r", [.command, .shift]),
             .separator(),
+        ] + Section.allCases.enumerated().map { (i, section) -> NSMenuItem in
+            let item = mine(section.title, #selector(openSection(_:)), "\(i + 1)", [.command, .option])
+            item.representedObject = section.rawValue
+            return item
+        } + [
+            .separator(),
             mine("Next Conversation", #selector(nextConversation), "\t", .control),
             mine("Previous Conversation", #selector(previousConversation), "\t", [.control, .shift]),
             .separator(),
@@ -542,7 +564,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
         let windowMenu = NSMenu(title: "Window")
         main.addItem(submenu("Window", [
-            mine("Show Mesh", #selector(showMain), "1", [.command, .option]),
+            mine("Show Mesh", #selector(showMain)),
             item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"),
             item("Zoom", #selector(NSWindow.performZoom(_:))),
             item("Close", #selector(NSWindow.performClose(_:)), "w"),
@@ -614,6 +636,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         case #selector(setAppearance(_:)): check(settings.appearance.rawValue == menuItem.tag)
         case #selector(toggleSidebar): check(settings.hideSidebar)
         case #selector(toggleMeshTheme): check(settings.meshTheme)
+        case #selector(toggleRail): check(settings.showRail)
         case #selector(setAccent(_:)): check((menuItem.representedObject as? String) == settings.accent.rawValue)
         case #selector(togglePrivateMode): check(settings.privateMode)
         case #selector(toggleAlwaysOnTop): check(settings.alwaysOnTop)

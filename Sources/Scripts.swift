@@ -51,7 +51,7 @@ enum Scripts {
       new MutationObserver(applyMode).observe(document.documentElement, {attributes: true, attributeFilter: ['class']});
 
       // ---- Keep Mesh to Messages: other Facebook pages open in the browser ----
-      const allowedPath = p => /^\/(messages|login|checkpoint|two_step_verification|two_factor|recover|auth|dialog|privacy|cookie|logout|groupcall|videocall|rtc|ajax|confirmemail|security)(\/|$|\.php)/.test(p);
+      const allowedPath = p => /^\/marketplace\/(inbox|t)(\/|$)/.test(p) || /^\/(messages|login|checkpoint|two_step_verification|two_factor|recover|auth|dialog|privacy|cookie|logout|groupcall|videocall|rtc|ajax|confirmemail|security)(\/|$|\.php)/.test(p);
       const isFacebook = h => /(^|\.)(facebook|messenger)\.com$/.test(h);
       document.addEventListener('click', e => {
         const a = e.target && e.target.closest && e.target.closest('a[href]');
@@ -165,6 +165,106 @@ enum Scripts {
         return (box.innerText || '').trim() === '' ? 'sent' : 'drafted';
       };
 
+      // ---- Sections (rail): Chats, Marketplace chats, Message requests, Archived chats ----
+      const menuItem = re => Array.from(document.querySelectorAll('[role="menuitem"], [role="menu"] a, [role="menu"] [role="button"]'))
+        .find(m => re.test((m.innerText || '').trim()));
+      const pickFromSettingsMenu = async re => {
+        const btn = document.querySelector('[aria-label="Settings, help and more"]');
+        if (!btn) return false;
+        btn.click();
+        for (let i = 0; i < 15; i++) {
+          await sleep(80);
+          const item = menuItem(re);
+          if (item) { item.click(); return true; }
+        }
+        const seen = Array.from(document.querySelectorAll('[role="menuitem"]')).map(m => (m.innerText || '').trim().slice(0, 30));
+        document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true}));
+        window.__meshLastMenu = seen;
+        return false;
+      };
+      // Leave any sub-panel (requests, archive, marketplace) and return to the main chat list.
+      const backToChats = async () => {
+        let moved = false;
+        for (let i = 0; i < 3; i++) {
+          const list = threadList();
+          const back = list && Array.from(list.querySelectorAll('[aria-label]'))
+            .find(b => /^(back|go back)$/i.test(b.getAttribute('aria-label')) && b.getBoundingClientRect().width > 0
+                       && b.getBoundingClientRect().left >= 0);
+          if (!back) break;
+          back.click();
+          moved = true;
+          await sleep(450);
+        }
+        return moved;
+      };
+      const marketplaceRow = () => Array.from(document.querySelectorAll('[aria-label="Thread list"] [role="row"]'))
+        .find(row => !row.querySelector('a[href*="/t/"]') && /^marketplace\b/i.test((row.textContent || '').trim()));
+      window.__meshOpenSettingsMenu = () => {
+        const btn = document.querySelector('[aria-label="Settings, help and more"]');
+        if (btn) btn.click();
+        return !!btn;
+      };
+      window.__meshSection = async name => {
+        if (name !== 'chats') await backToChats();
+        if (name === 'chats') {
+          if (await backToChats()) return 'back';
+          if (!/^\/messages\/(t\/|e2ee\/t\/)?/.test(location.pathname) || /requests|archived|marketplace/.test(location.pathname)) {
+            location.assign('/messages/');
+            return 'navigate';
+          }
+          return 'already';
+        }
+        if (name === 'requests') {
+          if (await pickFromSettingsMenu(/^(message )?requests$/i)) return 'menu';
+          return 'missing menu=' + JSON.stringify(window.__meshLastMenu || []);
+        }
+        if (name === 'archived') {
+          if (await pickFromSettingsMenu(/^archived (chats|messages)$/i)) return 'menu';
+          return 'missing menu=' + JSON.stringify(window.__meshLastMenu || []);
+        }
+        if (name === 'marketplace') {
+          // The list only renders rows near the visible area, so scroll until the folder row exists.
+          let row = marketplaceRow();
+          if (!row) {
+            const grid = threadList().querySelector('[role="grid"]');
+            let scroller = grid;
+            while (scroller && scroller !== document.body && scroller.scrollHeight <= scroller.clientHeight + 4) scroller = scroller.parentElement;
+            if (scroller && scroller !== document.body) {
+              const start = scroller.scrollTop;
+              for (let i = 0; i < 40 && !row; i++) {
+                scroller.scrollTop += scroller.clientHeight * 0.8;
+                await sleep(200);
+                row = marketplaceRow();
+                if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2) { await sleep(500); row = marketplaceRow(); if (!row) break; }
+              }
+              if (!row) scroller.scrollTop = start;
+            }
+          }
+          if (row) {
+            const parts = Array.from(row.querySelectorAll('*')).filter(e => e.getAttribute('role') || e.hasAttribute('tabindex'))
+              .map(e => `${e.tagName.toLowerCase()}:${e.getAttribute('role') || ''}:${e.getAttribute('tabindex') || ''}`).slice(0, 12);
+            const target = row.querySelector('[role="link"], [role="button"], [tabindex="0"]') || row;
+            row.style.removeProperty('display');            // must be rendered to receive the click
+            target.click();
+            await sleep(500);
+            return 'row parts=' + JSON.stringify(parts);
+          }
+          if (await pickFromSettingsMenu(/^marketplace$/i)) return 'menu';
+          return 'missing menu=' + JSON.stringify(window.__meshLastMenu || []);
+        }
+        return 'unknown';
+      };
+      // Tell the native rail which section is showing (from the chat list heading, a UI label).
+      let lastSection = '';
+      const reportSection = () => {
+        if (!native) return;
+        const h = document.querySelector('[aria-label="Thread list"] h1');
+        const title = ((h && h.textContent) || '').trim().toLowerCase();
+        const section = /request/.test(title) ? 'requests' : /archive/.test(title) ? 'archived'
+          : /marketplace/.test(title) || /marketplace/.test(location.pathname) ? 'marketplace' : 'chats';
+        if (section !== lastSection) { lastSection = section; native.postMessage({section}); }
+      };
+
       // ---- Mark all as read ----
       const threadList = () => document.querySelector('[role="navigation"][aria-label="Thread list"]')
         || Array.from(document.querySelectorAll('[role="navigation"]')).find(n => n.querySelector('a[href*="/messages/t/"]'))
@@ -225,7 +325,7 @@ enum Scripts {
       new MutationObserver(() => {
         if (tidyQueued) return;
         tidyQueued = true;
-        requestAnimationFrame(() => { tidyQueued = false; tidy(); });
+        requestAnimationFrame(() => { tidyQueued = false; tidy(); reportSection(); });
       }).observe(document.documentElement, {childList: true, subtree: true});
 
       // ---- Troubleshooting: page structure without any message text ----
@@ -334,7 +434,8 @@ enum Scripts {
 
     /// Warm, minimal palette. Works by overriding Facebook's own CSS variables (stable names)
     /// rather than its generated class names (which change constantly).
-    /// Thread themes chosen in a chat (gradients, backgrounds) set their own variables and are left alone.
+    /// Chat colours are never touched: bubbles, the chat header and the composer keep each
+    /// conversation's own Messenger theme (or Messenger's default), exactly as set up in Messenger.
     static let themeCSS = """
     /* ===== Mesh theme: base palette ===== */
     :root, .__fb-light-mode {
@@ -375,15 +476,12 @@ enum Scripts {
       --surface-background: var(--mesh-bg) !important;
       --nav-bar-background: var(--mesh-bg) !important;
       --messenger-card-background: var(--mesh-bg) !important;
-      --mwp-header-background-color: var(--mesh-bg) !important;
-      --mwp-message-row-background: var(--mesh-bg) !important;
       --card-background: var(--mesh-surface) !important;
       --card-background-flat: var(--mesh-surface) !important;
       --popover-background: var(--mesh-surface) !important;
       --popover-card-background: var(--mesh-surface) !important;
       --comment-background: var(--mesh-raised) !important;
       --input-background: var(--mesh-raised) !important;
-      --text-input-bar-background: var(--mesh-raised) !important;
       --secondary-button-background: var(--mesh-raised) !important;
       --tooltip-background: var(--mesh-surface) !important;
       --toast-background: var(--mesh-surface) !important;
@@ -408,9 +506,6 @@ enum Scripts {
       --primary-deemphasized-button-background: var(--mesh-accent-soft) !important;
       --primary-deemphasized-button-text: var(--mesh-accent) !important;
 
-      /* Default-theme bubbles (custom chat themes override these themselves) */
-      --chat-outgoing-message-bubble-background-color: var(--mesh-bubble) !important;
-      --chat-incoming-message-bubble-background-color: var(--mesh-raised) !important;
 
       /* Shape: flat, edge-to-edge, gently rounded */
       --messenger-card-spacing: 0px !important;
@@ -517,13 +612,11 @@ enum Scripts {
           --mesh-accent: \(accent.light.css);
           --mesh-accent-soft: \(accent.light.css(alpha: 0.13));
           --mesh-on-accent: \(accent.onLight.css);
-          --mesh-bubble: \(accent.bubbleLight.css);
         }
         .__fb-dark-mode, :root.__fb-dark-mode {
           --mesh-accent: \(accent.dark.css);
           --mesh-accent-soft: \(accent.dark.css(alpha: 0.16));
           --mesh-on-accent: \(accent.onDark.css);
-          --mesh-bubble: \(accent.bubbleDark.css);
         }
         """
     }

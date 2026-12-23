@@ -86,7 +86,9 @@ func isMessagesURL(_ url: URL) -> Bool {
     let host = url.host?.lowercased() ?? ""
     if host == "messenger.com" || host.hasSuffix(".messenger.com") { return true } // redirects to Messages
     if !(host == "facebook.com" || host.hasSuffix(".facebook.com")) { return true }  // CDN etc.
-    let first = url.path.split(separator: "/").first.map(String.init) ?? ""
+    let parts = url.path.split(separator: "/").map(String.init)
+    if parts.first == "marketplace", parts.count > 1, ["inbox", "t"].contains(parts[1]) { return true } // Marketplace chats
+    let first = parts.first ?? ""
     let allowed: Set<String> = ["messages", "login", "login.php", "checkpoint", "two_step_verification",
                                 "two_factor", "recover", "auth", "dialog", "privacy", "cookie", "logout.php",
                                 "groupcall", "videocall", "rtc", "ajax", "confirmemail.php", "security"]
