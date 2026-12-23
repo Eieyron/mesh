@@ -77,7 +77,21 @@ func formatMegabytes(_ bytes: UInt64) -> String {
 
 // MARK: - URL helpers
 
-let homeURL = URL(string: "https://www.messenger.com/")!
+// messenger.com was retired by Meta in April 2026; Messages now lives at facebook.com/messages.
+let homeURL = URL(string: "https://www.facebook.com/messages/")!
+
+/// Facebook pages Mesh shows itself: Messages, plus sign-in, security checks and calls.
+/// Everything else on Facebook opens in the default browser.
+func isMessagesURL(_ url: URL) -> Bool {
+    let host = url.host?.lowercased() ?? ""
+    if host == "messenger.com" || host.hasSuffix(".messenger.com") { return true } // redirects to Messages
+    if !(host == "facebook.com" || host.hasSuffix(".facebook.com")) { return true }  // CDN etc.
+    let first = url.path.split(separator: "/").first.map(String.init) ?? ""
+    let allowed: Set<String> = ["messages", "login", "login.php", "checkpoint", "two_step_verification",
+                                "two_factor", "recover", "auth", "dialog", "privacy", "cookie", "logout.php",
+                                "groupcall", "videocall", "rtc", "ajax", "confirmemail.php", "security"]
+    return allowed.contains(first)
+}
 let safariUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
 let internalDomains = ["messenger.com", "facebook.com", "facebook.net", "fbcdn.net", "fbsbx.com"]
 

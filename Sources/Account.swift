@@ -19,6 +19,8 @@ final class Account: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
     let window: NSWindow
     let webView: WKWebView
     let contentController: WKUserContentController
+    private let content: MeshContentView
+    private var pageTitle = ""
     private(set) var unread = 0
     private var popups: [NSWindow] = []
     private var lastFullLoad = Date()
@@ -46,18 +48,30 @@ final class Account: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
         webView.allowsBackForwardNavigationGestures = false
         webView.pageZoom = CGFloat(Settings.shared.zoom)
 
+        webView.underPageBackgroundColor = Palette.background
+        webView.isInspectable = true // Safari → Develop menu, for troubleshooting
+        content = MeshContentView(webView: webView)
+
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 800),
-                          styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                          styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                           backing: .buffered, defer: false)
         super.init()
 
-        contentController.add(WeakScriptHandler(self), name: "notify")
+        let handler = WeakScriptHandler(self)
+        contentController.add(handler, name: "notify")
+        contentController.add(handler, name: "mesh")
         webView.navigationDelegate = self
         webView.uiDelegate = self
 
+        // Modern chrome: no system title, our own slim bar with the traffic lights inside it.
         window.title = "Mesh"
-        window.minSize = NSSize(width: 400, height: 300)
-        window.contentView = webView
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.toolbar = NSToolbar(identifier: "MeshToolbar")
+        window.toolbarStyle = .unifiedCompact
+        window.backgroundColor = Palette.background
+        window.minSize = NSSize(width: 420, height: 320)
+        window.contentView = content
         window.delegate = self
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
@@ -154,18 +168,31 @@ final class Account: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
 
     // MARK: Title -> unread count
 
-    private func titleChanged(_ title: String) {
-        window.title = title.isEmpty ? "Mesh" : title
-        window.subtitle = app.accounts.count > 1 ? name : ""
-
+    private func titleChanged(_ raw: String) {
         var count = 0
+        var title = raw
         if title.hasPrefix("("), let close = title.firstIndex(of: ")") {
             count = Int(title[title.index(after: title.startIndex)..<close]) ?? 0
+            title = String(title[title.index(after: close)...]).trimmingCharacters(in: .whitespaces)
         }
+        // "Jane Doe | Facebook", "Messenger | Facebook", "Facebook" -> clean names.
+        for suffix in [" | Facebook", " | Messenger", " – Facebook", " - Facebook"] where title.hasSuffix(suffix) {
+            title = String(title.dropLast(suffix.count))
+        }
+        if ["Facebook", "Messenger", "Messages", "Chats", ""].contains(title) { title = "Mesh" }
+        pageTitle = title
+        window.title = title
         if count != unread {
             unread = count
             app.refreshBadge()
         }
+        refreshTitleBar()
+    }
+
+    func refreshTitleBar() {
+        content.titleBar.set(title: pageTitle.isEmpty ? "Mesh" : pageTitle,
+                             subtitle: app.accounts.count > 1 ? name : "",
+                             unread: unread)
     }
 
     // MARK: NSWindowDelegate — closing the main window hides it, so notifications keep arriving.
@@ -183,6 +210,10 @@ final class Account: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let body = message.body as? [String: Any] else { return }
+        if message.name == "mesh" {
+            if let s = body["open"] as? String, let url = URL(string: s) { NSWorkspace.shared.open(url) }
+            return
+        }
         if let closeID = body["close"] as? Int {
             app.removeNotification(account: self, id: closeID)
             return
@@ -209,6 +240,19 @@ final class Account: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
             NSWorkspace.shared.open(url)
             decisionHandler(.cancel)
             return
+        }
+        if isMainFrame && isWeb, let host = url.host, hostIsInternal(host), url == raw {
+            let path = url.path
+            if path == "/" || path == "/home.php" {          // Facebook's feed (e.g. right after login) -> Messages
+                decisionHandler(.cancel)
+                webView.load(URLRequest(url: homeURL))
+                return
+            }
+            if !isMessagesURL(url) {                       // any other Facebook page -> browser
+                NSWorkspace.shared.open(url)
+                decisionHandler(.cancel)
+                return
+            }
         }
         if isMainFrame && isWeb && (!isInternal(url) || url != raw) {
             NSWorkspace.shared.open(url)

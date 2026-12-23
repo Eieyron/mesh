@@ -160,7 +160,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     // MARK: Styles
 
     func currentCSS() -> String {
-        var parts: [String] = []
+        var parts: [String] = [Scripts.messagesOnlyCSS]
+        if settings.meshTheme { parts.append(Scripts.themeCSS) }
         if settings.hideSidebar { parts.append(Scripts.hideSidebarCSS) }
         if settings.privateMode { parts.append(Scripts.privateModeCSS) }
         if let custom = try? String(contentsOf: settings.customCSSURL, encoding: .utf8) { parts.append(custom) }
@@ -257,6 +258,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         applyAppearance()
     }
 
+    @objc func toggleMeshTheme() { settings.meshTheme.toggle(); refreshStyles() }
+
+    @objc func exportPageStructure() {
+        let account = currentAccount
+        account.webView.callAsyncJavaScript("return window.__meshDump ? window.__meshDump() : null",
+                                            arguments: [:], in: nil, in: .page) { [weak self] result in
+            guard let self else { return }
+            guard case .success(let value) = result, let json = value as? String else {
+                showAlert("Couldn't read the page", "Make sure you're signed in and a chat is open, then try again.")
+                return
+            }
+            let url = self.settings.supportDirectory.appendingPathComponent("page-structure.json")
+            do {
+                try json.write(to: url, atomically: true, encoding: .utf8)
+                NSWorkspace.shared.activateFileViewerSelecting([url])
+            } catch {
+                showAlert("Couldn't save the file", error.localizedDescription)
+            }
+        }
+    }
+
     @objc func toggleSidebar() { settings.hideSidebar.toggle(); refreshStyles() }
     @objc func togglePrivateMode() { settings.privateMode.toggle(); refreshStyles() }
 
@@ -335,7 +357,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         guard !name.isEmpty else { return }
         account.name = name
         settings.accounts = settings.accounts.map { $0.id == account.id ? AccountRecord(id: $0.id, name: name) : $0 }
-        account.window.subtitle = accounts.count > 1 ? name : ""
+        accounts.forEach { $0.refreshTitleBar() }
     }
 
     @objc func removeAccount() {
@@ -353,7 +375,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         accounts.removeAll { $0 === account }
         settings.accounts = settings.accounts.filter { $0.id != account.id }
         refreshBadge()
-        accounts.forEach { $0.window.subtitle = accounts.count > 1 ? $0.name : "" }
+        accounts.forEach { $0.refreshTitleBar() }
         accounts.first?.show()
 
         if let uuid = UUID(uuidString: account.id) {
@@ -452,7 +474,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             mine("Reload", #selector(reloadPage), "r"),
             mine("Go to Chats", #selector(goToChats), "0", [.command, .shift]),
             .separator(),
-            mine("Hide Sidebar", #selector(toggleSidebar), "s", [.command, .shift]),
+            mine("Mesh Theme", #selector(toggleMeshTheme)),
+            mine("Hide Chat List", #selector(toggleSidebar), "s", [.command, .shift]),
             mine("Private Mode", #selector(togglePrivateMode), "p", [.command, .shift]),
             mine("Always on Top", #selector(toggleAlwaysOnTop), "t", [.command, .shift]),
             submenu("Appearance", [
@@ -492,6 +515,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             item("Bring All to Front", #selector(NSApplication.arrangeInFront(_:))),
         ], menu: windowMenu))
         NSApp.windowsMenu = windowMenu
+
+        main.addItem(submenu("Help", [
+            mine("Export Page Structure…", #selector(exportPageStructure)),
+        ]))
 
         NSApp.mainMenu = main
     }
@@ -550,6 +577,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         case #selector(setAutoReload(_:)): check(settings.autoReloadHours == menuItem.tag)
         case #selector(setAppearance(_:)): check(settings.appearance.rawValue == menuItem.tag)
         case #selector(toggleSidebar): check(settings.hideSidebar)
+        case #selector(toggleMeshTheme): check(settings.meshTheme)
         case #selector(togglePrivateMode): check(settings.privateMode)
         case #selector(toggleAlwaysOnTop): check(settings.alwaysOnTop)
         case #selector(showAccount(_:)): check(menuItem.tag < accounts.count && accounts[menuItem.tag] === currentAccount)
