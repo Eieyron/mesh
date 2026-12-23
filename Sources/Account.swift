@@ -12,7 +12,9 @@ final class WeakScriptHandler: NSObject, WKScriptMessageHandler {
 
 /// One Messenger login: its own window, web view and cookie store.
 final class Account: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate,
-    WKScriptMessageHandler, WKDownloadDelegate {
+    WKScriptMessageHandler, WKDownloadDelegate, NSToolbarDelegate {
+
+    private static let markAllReadItem = NSToolbarItem.Identifier("MeshMarkAllRead")
 
     let id: String
     var name: String
@@ -67,7 +69,11 @@ final class Account: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
         window.title = "Mesh"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
-        window.toolbar = NSToolbar(identifier: "MeshToolbar")
+        let toolbar = NSToolbar(identifier: "MeshToolbar")
+        toolbar.displayMode = .iconOnly
+        toolbar.allowsUserCustomization = false
+        toolbar.delegate = self
+        window.toolbar = toolbar
         window.toolbarStyle = .unifiedCompact
         window.backgroundColor = Palette.background
         window.minSize = NSSize(width: 420, height: 320)
@@ -78,8 +84,6 @@ final class Account: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
         window.center()
         window.setFrameAutosaveName("MeshWindow-\(id)")
         window.level = settings.alwaysOnTop ? .floating : .normal
-
-        content.titleBar.onMarkAllRead = { [weak self] in self?.markAllRead() }
 
         titleObservation = webView.observe(\.title, options: [.new]) { [weak self] wv, _ in
             self?.titleChanged(wv.title ?? "")
@@ -143,6 +147,32 @@ final class Account: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
         guard !inUse, Date().timeIntervalSince(lastFullLoad) > Double(hours) * 3600 else { return }
         webView.reload()
     }
+
+    // MARK: Toolbar (Mark All as Read, right-aligned)
+
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [.flexibleSpace, Self.markAllReadItem]
+    }
+
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [.flexibleSpace, Self.markAllReadItem]
+    }
+
+    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
+                 willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
+        guard id == Self.markAllReadItem else { return nil }
+        let item = NSToolbarItem(itemIdentifier: id)
+        item.label = "Mark All as Read"
+        item.toolTip = "Mark All as Read (⇧⌘R)"
+        item.image = NSImage(systemSymbolName: "checkmark.message", accessibilityDescription: "Mark All as Read")
+            ?? NSImage(systemSymbolName: "checkmark.circle", accessibilityDescription: "Mark All as Read")
+        item.isBordered = true
+        item.target = self
+        item.action = #selector(markAllReadFromToolbar)
+        return item
+    }
+
+    @objc private func markAllReadFromToolbar() { markAllRead() }
 
     func markAllRead() {
         webView.callAsyncJavaScript("return window.__meshMarkAllRead ? await window.__meshMarkAllRead() : -1;",

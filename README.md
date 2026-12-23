@@ -16,7 +16,7 @@ Mesh is about 1 MB of Swift. It shows Facebook's Messages page in WebKit, the en
 - A warm, minimal redesign: Avenir Next for the interface, New York serif headings, a flat edge-to-edge layout, compact chat list, softer bubbles. It follows Light or Dark mode, and you can turn it off under **View → Mesh Theme**.
 - Six accent colors under **View → Accent Color**: Mist Blue (default), Terracotta, Monochrome, Plum, Sage and Honey. The Dock icon follows the accent.
 - Chat themes you pick inside a conversation (gradients, backgrounds) are kept as they are.
-- **Mark All as Read** (**⇧⌘R**, or the ✓ button in the title bar).
+- **Mark All as Read** (**⇧⌘R**, or the ✓ button at the top right of the window).
 - A slim native title bar showing the open chat's name.
 
 **Core**

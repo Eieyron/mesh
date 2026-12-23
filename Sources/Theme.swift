@@ -34,8 +34,6 @@ final class TitleBarView: NSView {
 
     private let titleLabel = NSTextField(labelWithString: "Mesh")
     private let subtitleLabel = NSTextField(labelWithString: "")
-    private let markReadButton = NSButton()
-    var onMarkAllRead: (() -> Void)?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -55,18 +53,6 @@ final class TitleBarView: NSView {
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
 
-        let symbol = NSImage(systemSymbolName: "checkmark.bubble", accessibilityDescription: "Mark All as Read")
-            ?? NSImage(systemSymbolName: "checkmark.circle", accessibilityDescription: "Mark All as Read")
-        markReadButton.image = symbol?.withSymbolConfiguration(.init(pointSize: 13, weight: .regular))
-        markReadButton.isBordered = false
-        markReadButton.bezelStyle = .regularSquare
-        markReadButton.imagePosition = .imageOnly
-        markReadButton.toolTip = "Mark All as Read (⇧⌘R)"
-        markReadButton.target = self
-        markReadButton.action = #selector(markAllRead)
-        markReadButton.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(markReadButton)
-
         // Centred, and truncated if the window is narrow.
         let centred = stack.centerXAnchor.constraint(equalTo: centerXAnchor)
         centred.priority = .defaultHigh
@@ -74,18 +60,12 @@ final class TitleBarView: NSView {
             centred,
             stack.centerYAnchor.constraint(equalTo: centerYAnchor),
             stack.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 84), // clear of traffic lights
-            stack.trailingAnchor.constraint(lessThanOrEqualTo: markReadButton.leadingAnchor, constant: -12),
-            markReadButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
-            markReadButton.centerYAnchor.constraint(equalTo: centerYAnchor),
-            markReadButton.widthAnchor.constraint(equalToConstant: 26),
-            markReadButton.heightAnchor.constraint(equalToConstant: 22),
+            stack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -56), // room for the toolbar button
         ])
         updateColors()
     }
 
     required init?(coder: NSCoder) { fatalError() }
-
-    @objc private func markAllRead() { onMarkAllRead?() }
 
     override var mouseDownCanMoveWindow: Bool { true }
 
@@ -110,7 +90,6 @@ final class TitleBarView: NSView {
         }
         titleLabel.textColor = Palette.text
         subtitleLabel.textColor = Palette.secondaryText
-        markReadButton.contentTintColor = Palette.secondaryText
         needsDisplay = true
     }
 
