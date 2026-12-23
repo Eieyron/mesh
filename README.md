@@ -14,7 +14,7 @@ Mesh is about 1 MB of Swift. It shows Facebook's Messages page in WebKit, the en
 **Clean and calm**
 - Messages only: Facebook's top bar, feed, Marketplace, Stories and other sections are hidden. Facebook links that aren't chats open in your browser.
 - A warm, minimal theme inspired by Claude's apps. It follows Light or Dark mode, and you can turn it off under **View → Mesh Theme**.
-- A slim native title bar showing the open chat's name and the unread count.
+- A slim native title bar showing the open chat's name.
 
 **Core**
 - Native macOS notifications. Click one to open the chat, or reply from the notification.

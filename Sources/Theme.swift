@@ -25,14 +25,12 @@ extension NSColor {
 }
 
 /// The slim bar across the top of the window: traffic lights on the left,
-/// the open chat's name in the middle, an unread pill on the right.
+/// the open chat's name in the middle.
 final class TitleBarView: NSView {
     static let height: CGFloat = 38
 
     private let titleLabel = NSTextField(labelWithString: "Mesh")
     private let subtitleLabel = NSTextField(labelWithString: "")
-    private let pill = NSTextField(labelWithString: "")
-    private let pillBackground = NSView()
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -40,39 +38,26 @@ final class TitleBarView: NSView {
 
         titleLabel.font = .systemFont(ofSize: 13, weight: .semibold)
         titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         subtitleLabel.font = .systemFont(ofSize: 12, weight: .regular)
         subtitleLabel.lineBreakMode = .byTruncatingTail
-
-        pill.font = .monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
-        pill.textColor = .white
-        pill.alignment = .center
-        pillBackground.wantsLayer = true
-        pillBackground.layer?.cornerRadius = 9
-        pillBackground.isHidden = true
+        subtitleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         let stack = NSStackView(views: [titleLabel, subtitleLabel])
         stack.orientation = .horizontal
         stack.spacing = 6
         stack.alignment = .firstBaseline
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
 
-        for v in [stack, pillBackground, pill] as [NSView] {
-            v.translatesAutoresizingMaskIntoConstraints = false
-            addSubview(v)
-        }
+        // Centred, and truncated if the window is narrow.
+        let centred = stack.centerXAnchor.constraint(equalTo: centerXAnchor)
+        centred.priority = .defaultHigh
         NSLayoutConstraint.activate([
-            stack.centerXAnchor.constraint(equalTo: centerXAnchor),
+            centred,
             stack.centerYAnchor.constraint(equalTo: centerYAnchor),
-            stack.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 84),
-            stack.trailingAnchor.constraint(lessThanOrEqualTo: pillBackground.leadingAnchor, constant: -12),
-
-            pillBackground.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
-            pillBackground.centerYAnchor.constraint(equalTo: centerYAnchor),
-            pillBackground.heightAnchor.constraint(equalToConstant: 18),
-            pillBackground.widthAnchor.constraint(greaterThanOrEqualToConstant: 18),
-            pill.centerXAnchor.constraint(equalTo: pillBackground.centerXAnchor),
-            pill.centerYAnchor.constraint(equalTo: pillBackground.centerYAnchor),
-            pill.leadingAnchor.constraint(greaterThanOrEqualTo: pillBackground.leadingAnchor, constant: 6),
-            pill.trailingAnchor.constraint(lessThanOrEqualTo: pillBackground.trailingAnchor, constant: -6),
+            stack.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 84), // clear of traffic lights
+            stack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -16),
         ])
         updateColors()
     }
@@ -99,20 +84,16 @@ final class TitleBarView: NSView {
     private func updateColors() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             layer?.backgroundColor = Palette.background.cgColor
-            pillBackground.layer?.backgroundColor = Palette.accent.cgColor
         }
         titleLabel.textColor = Palette.text
         subtitleLabel.textColor = Palette.secondaryText
         needsDisplay = true
     }
 
-    func set(title: String, subtitle: String, unread: Int) {
+    func set(title: String, subtitle: String) {
         titleLabel.stringValue = title
         subtitleLabel.stringValue = subtitle
         subtitleLabel.isHidden = subtitle.isEmpty
-        pill.stringValue = unread > 99 ? "99+" : String(unread)
-        pill.isHidden = unread == 0
-        pillBackground.isHidden = unread == 0
     }
 }
 

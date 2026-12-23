@@ -191,8 +191,7 @@ final class Account: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
 
     func refreshTitleBar() {
         content.titleBar.set(title: pageTitle.isEmpty ? "Mesh" : pageTitle,
-                             subtitle: app.accounts.count > 1 ? name : "",
-                             unread: unread)
+                             subtitle: app.accounts.count > 1 ? name : "")
     }
 
     // MARK: NSWindowDelegate — closing the main window hides it, so notifications keep arriving.
