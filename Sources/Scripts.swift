@@ -209,6 +209,12 @@ enum Scripts {
             }
           }
         }
+        // Marketplace conversations folder in the chat list (no thread link, titled "Marketplace").
+        for (const row of document.querySelectorAll('[aria-label="Thread list"] [role="row"]')) {
+          if (!row.querySelector('a[href*="/t/"]') && /^marketplace\b/i.test((row.innerText || '').trim())) {
+            row.style.setProperty('display', 'none', 'important');
+          }
+        }
         for (const input of document.querySelectorAll('input[role="combobox"][placeholder="Search Messenger"]')) {
           input.placeholder = 'Search';
         }
@@ -301,8 +307,20 @@ enum Scripts {
           for (const c of el.children) shallow(c, depth + 1);
         };
         if (mainEl) shallow(mainEl, 0);
+        // Avatar-sized boxes in every loaded chat row (sizes and inline styles only).
+        const rows = Array.from(document.querySelectorAll('[role="grid"] [role="row"]')).slice(0, 60).map(row => {
+          const link = row.querySelector('a[href]');
+          const squares = Array.from(row.querySelectorAll('*')).filter(el => {
+            const r = el.getBoundingClientRect();
+            return r.width >= 30 && r.width <= 80 && Math.abs(r.width - r.height) < 2;
+          }).slice(0, 8).map(el => {
+            const r = el.getBoundingClientRect();
+            return `${el.tagName.toLowerCase()} ${Math.round(r.width)} ${(el.getAttribute('style') || '').slice(0, 70)} ${['width','height'].filter(a => el.hasAttribute(a)).map(a => a + '=' + el.getAttribute(a)).join(' ')}`;
+          });
+          return {href: link ? redact(link.getAttribute('href')).replace(/\/t\/[^/]+/, '/t/<thread>') : null, squares};
+        });
         return JSON.stringify({
-          rowDetail, mainLayout,
+          rows, rowDetail, mainLayout,
           path: redact(location.pathname), htmlClass: document.documentElement.className,
           viewport: [innerWidth, innerHeight], vars, nodes,
         }, null, 1);
@@ -456,8 +474,9 @@ enum Scripts {
       --x-paddingBlock: 5px !important;
       --x-paddingInline: 8px !important;
     }
-    /* Avatars 56px -> 40px: scale the whole avatar block (photo, group stack, online dot) together */
-    [aria-label="Thread list"] [role="row"] div[style*="height: 56px"][style*="width: 56px"] {
+    /* Avatars 56px -> 40px. Facebook builds avatars several ways (inline size, class size, CSS variables),
+       but the avatar column is always the first box in the row's content, so scale that as a block. */
+    [aria-label="Thread list"] [role="row"] div[style*="--x-paddingBlock"] > div > div:first-child {
       zoom: 0.715;
     }
     /* Name line / spacer / preview line */
