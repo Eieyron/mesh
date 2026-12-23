@@ -413,7 +413,6 @@ enum Scripts {
       --chat-incoming-message-bubble-background-color: var(--mesh-raised) !important;
 
       /* Shape: flat, edge-to-edge, gently rounded */
-      --header-height: 0px !important;
       --messenger-card-spacing: 0px !important;
       --messenger-card-corner-radius: 0px !important;
       --messenger-card-box-shadow: none !important;
@@ -535,6 +534,7 @@ enum Scripts {
     static let messagesOnlyCSS = """
     /* ===== Mesh: Messages only ===== */
     [role="banner"] { display: none !important; }                       /* Facebook top bar */
+    :root, .__fb-light-mode, .__fb-dark-mode { --header-height: 0px !important; }  /* ...and the space it reserved */
     a[href*="/marketplace"], a[href^="/groups"], a[href*="/stories"],
     a[href*="/gaming"], a[href*="/watch"], a[href*="/communities"],
     [aria-label="Marketplace"], [aria-label="Communities"], [aria-label="Stories"],
