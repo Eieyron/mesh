@@ -1,0 +1,35 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build universal app
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then export MESH_VERSION="${GITHUB_REF_NAME#v}"; fi
+          ./build.sh
+
+      - name: Zip
+        run: cd build && ditto -c -k --keepParent Mesh.app Mesh.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mesh
+          path: build/Mesh.zip
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" build/Mesh.zip --title "Mesh $GITHUB_REF_NAME" --generate-notes
