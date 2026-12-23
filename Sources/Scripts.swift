@@ -126,6 +126,8 @@ enum Scripts {
       const conversations = () => {
         const seen = new Set();
         return Array.from(document.querySelectorAll(CHAT_LINK))
+          // Only real threads in the chat list ("/messages/t/<id>/"), not the "Chats" heading link ("/messages/t/").
+          .filter(a => /\/t\/[^/?#]+/.test(a.getAttribute('href') || '') && a.closest('[role="row"]'))
           .filter(a => a.offsetParent !== null && !a.closest('[role="main"]'))
           .filter(a => { const h = a.getAttribute('href'); if (seen.has(h)) return false; seen.add(h); return true; });
       };
